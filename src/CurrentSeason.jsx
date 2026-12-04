@@ -42,7 +42,8 @@ const TIPS = {
   season: "His per-game average for the whole season so far.",
   gp: "Games played in the window.",
   rank: "Small number: the team's league rank in this category that week (1 is best).",
-  lastVsAvg: "Last finished week's total minus the team's average for finished weeks. Green is better than usual.",
+  lastVsAvg: "Last finished week minus the team's average for finished weeks, both per 7 days. Green is better than usual.",
+  longWeek: "Yahoo made this one matchup longer than 7 days, so its totals are bigger. Averages count it per 7 days.",
   winChance: "Chance to win the week, from 10,000 simulations of the days left: who has games, who is hurt, and each player's real games this season (recent ones count more). Updated every morning before the day's games.",
   catChance: "Small number: the chance of winning that category by Sunday night. Hover a total for the projected final.",
   startsLeft: "Expected games still to come from players in the starting lineup (8 spots a day), after injuries and crowded days.",
@@ -442,6 +443,8 @@ function ThisWeek({ core }) {
     .filter((m) => m.week === week && !m.consolation)
     .sort((x, y) => ((y.a.owner === me || y.b.owner === me) - (x.a.owner === me || x.b.owner === me)));
   const live = games.some((m) => !m.done);
+  const g0 = games[0];
+  const span = g0?.start && g0?.end ? ` (${fmtDate(g0.start, { month: "short", day: "numeric" })} to ${fmtDate(g0.end, { month: "short", day: "numeric" })}${g0.days !== 7 ? `, ${g0.days} days` : ""})` : "";
   return (
     <>
       <div className="controls now-controls">
@@ -454,7 +457,7 @@ function ThisWeek({ core }) {
       </div>
       <section aria-labelledby="week-h">
         <div className="section-head">
-          <h2 id="week-h">Week {week}{live ? ", in progress" : ", final"}</h2>
+          <h2 id="week-h">Week {week}{live ? ", in progress" : ", final"}{span}</h2>
           <p className="hint">{live ? "Totals as of this morning's Yahoo update, with each team's chance to win the week. " : ""}The leader in each category is highlighted.</p>
         </div>
         {games.length === 0 && <p className="hint">No matchups this week.</p>}
@@ -468,6 +471,7 @@ function ThisWeek({ core }) {
 
 const pct = (v) => (v == null ? "-" : v >= 99.5 && v < 100 ? ">99%" : v > 0 && v < 0.5 ? "<1%" : `${Math.round(v)}%`);
 const weekday = (iso) => fmtDate(iso, { weekday: "short" });
+const weekdayDate = (iso) => fmtDate(iso, { weekday: "short", month: "numeric", day: "numeric" });
 
 // The win chance bar: team A's share from the left, ties in the middle, team B's from the right.
 function OddsBar({ a, b, tie }) {
@@ -552,7 +556,7 @@ function MatchCard({ m, oa, ob }) {
           <summary>Games left and injuries <Info tip="catChance" label="What are the small numbers?" /></summary>
           {oa.history.length > 1 && (
             <p className="hint">
-              {m.a.owner} each morning <Info tip="oddsTrend" />: {oa.history.map((h) => `${weekday(h.as_of)} ${pct(h.win)}`).join(" · ")}
+              {m.a.owner} each morning <Info tip="oddsTrend" />: {oa.history.map((h) => `${(oa.history.length > 7 ? weekdayDate : weekday)(h.as_of)} ${pct(h.win)}`).join(" · ")}
             </p>
           )}
           <div className="left-grid">
@@ -848,10 +852,13 @@ function TeamTrends({ core, cat, me }) {
     const v = parseFloat(s?.[cat]);
     return Number.isFinite(v) ? v : null;
   };
+  // Totals of a longer (or shorter) week are scaled to 7 days for the average; percentages need no scaling.
+  const daysOf = (w) => core.matchups.find((m) => m.week === w)?.days ?? 7;
+  const per7 = (v, w) => (v == null || c.pct ? v : (v * 7) / daysOf(w));
   const rows = core.teams.map((t) => {
     const vals = weeks.map((w) => valueOf(t, w));
     const known = vals.filter((v) => v != null);
-    const done = weeks.map((w, i) => (core.matchups.some((m) => m.week === w && !m.done) ? null : vals[i])).filter((v) => v != null);
+    const done = weeks.map((w, i) => (core.matchups.some((m) => m.week === w && !m.done) ? null : per7(vals[i], w))).filter((v) => v != null);
     const avg = done.length ? done.reduce((a, b) => a + b, 0) / done.length : null;
     const lastDone = done.length ? done[done.length - 1] : null;
     return { t, vals, avg, trend: lastDone != null && avg != null && done.length > 1 ? lastDone - avg : null, known };
@@ -867,15 +874,15 @@ function TeamTrends({ core, cat, me }) {
     <section aria-labelledby="tt-h">
       <div className="section-head">
         <h2 id="tt-h">{c.label} by week</h2>
-        <p className="hint">Each team's weekly total from the matchups. Average uses finished weeks only. <Info tip="rank" /></p>
+        <p className="hint">Each team's weekly total from the matchups. Average uses finished weeks only, per 7 days. <Info tip="rank" /></p>
       </div>
       <div className="tbl-wrap">
         <table className="dt">
           <thead>
             <tr>
               <th>Owner</th>
-              {weeks.map((w) => <th key={w} className="num">Wk {w}{live.has(w) ? " (live)" : ""}</th>)}
-              <th className="num">Average</th>
+              {weeks.map((w) => <th key={w} className="num">Wk {w}{live.has(w) ? " (live)" : ""}{daysOf(w) !== 7 && <> ({daysOf(w)}d <Info tip="longWeek" />)</>}</th>)}
+              <th className="num">Avg per 7 days</th>
               <th className="num">Last vs avg <Info tip="lastVsAvg" /></th>
             </tr>
           </thead>

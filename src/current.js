@@ -75,7 +75,7 @@ export async function loadSeasonCore() {
   const [owners, teams, games] = await Promise.all([
     fetchAll("owners?select=id,name"),
     fetchAll(`teams?select=id,name,owner_id,wins,losses,ties&season_id=eq.${season.id}`),
-    fetchAll(`matchups?select=week,team1_id,team2_id,is_complete,is_playoff,is_consolation,team1_cats_won,team2_cats_won,team1_stats,team2_stats&season_id=eq.${season.id}&order=week`),
+    fetchAll(`matchups?select=week,team1_id,team2_id,is_complete,is_playoff,is_consolation,team1_cats_won,team2_cats_won,team1_stats,team2_stats,week_start,week_end&season_id=eq.${season.id}&order=week`),
   ]);
   const ownerName = new Map(owners.map((o) => [o.id, o.name]));
   const teamById = new Map(
@@ -96,6 +96,11 @@ export async function loadSeasonCore() {
       bs: g.team2_stats,
       started: !!(g.team1_stats && Object.values(g.team1_stats).some((v) => num(v) != null)),
       begun: !!g.team1_stats, // Yahoo stores no stats only for weeks that haven't begun
+      start: g.week_start,
+      end: g.week_end,
+      // Most weeks are 7 days, but Yahoo merges some into one longer matchup (14 days over the NBA Cup and
+      // All-Star breaks) and the first week can be short.
+      days: g.week_start && g.week_end ? Math.round((Date.parse(g.week_end) - Date.parse(g.week_start)) / 864e5) + 1 : 7,
     }));
   // This week = the latest week Yahoo has begun, even before its first game (Monday morning). Yahoo can
   // leave last week "not final" for a few hours after that, so the newest week wins, not the oldest unfinished one.
